@@ -1,0 +1,67 @@
+@import url('../node_modules/@fontsource/rubik-dirt/latin-400.css');
+@import url('../node_modules/@fontsource/shrikhand/latin-400.css');
+@import url('../node_modules/@fontsource-variable/rubik/wght.css');
+@import url('../node_modules/@fontsource-variable/rubik/wght-italic.css');
+@import url('../node_modules/@fontsource/bowlby-one/latin-400.css');
+@import url('../node_modules/@fontsource/archivo-black/latin-400.css');
+@import url('../node_modules/@fontsource-variable/fraunces/full.css');
+@import url('../node_modules/@fontsource-variable/fraunces/full-italic.css');
+@import url('../node_modules/@fontsource-variable/lora/wght.css');
+@import url('../node_modules/@fontsource-variable/lora/wght-italic.css');
+@import url('../node_modules/@fontsource-variable/inter/wght.css');
+@import url('../node_modules/@fontsource-variable/inter/wght-italic.css');
+@import url('../node_modules/@fontsource-variable/bodoni-moda/wght.css');
+@import url('../node_modules/@fontsource-variable/noto-sans-devanagari/wght.css');
+@import url('../node_modules/@fontsource/anton/latin-400.css');
+@import url('../node_modules/@fontsource/dm-serif-display/latin-400.css');
+@import url('../node_modules/@fontsource/dm-serif-display/latin-400-italic.css');
+
+:root {
+  --deva: 'Noto Sans Devanagari Variable';
+  --emoji: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji';
+  --f-dirt: 'Rubik Dirt', var(--deva), var(--emoji), sans-serif;
+  --f-shrik: 'Shrikhand', var(--deva), var(--emoji), serif;
+  --f-rubik: 'Rubik Variable', var(--deva), var(--emoji), sans-serif;
+  --f-bowlby: 'Bowlby One', 'Rubik Variable', var(--deva), var(--emoji), sans-serif;
+  --f-archivo: 'Archivo Black', var(--deva), var(--emoji), sans-serif;
+  --f-fraunces: 'Fraunces Variable', var(--deva), var(--emoji), serif;
+  --f-lora: 'Lora Variable', var(--deva), var(--emoji), serif;
+  --f-inter: 'Inter Variable', var(--deva), var(--emoji), sans-serif;
+  --f-bodoni: 'Bodoni Moda Variable', var(--deva), var(--emoji), serif;
+  --f-anton: 'Anton', var(--deva), var(--emoji), sans-serif;
+  --f-dmserif: 'DM Serif Display', var(--deva), var(--emoji), serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; user-select: none; }
+body.screen { cursor: none; }
+body { font-family: var(--f-inter); -webkit-font-smoothing: antialiased; }
+
+.player { position: absolute; inset: 0; overflow: hidden; contain: strict; }
+.player .stage { position: absolute; inset: 0; overflow: hidden; }
+.player .glow { position: absolute; inset: 0; pointer-events: none; z-index: 50; }
+.player .fader { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 90; transition: opacity .6s ease; }
+.player.hidden .fader { opacity: 1; }
+
+.toast {
+  position: absolute; left: 50%; bottom: 6%; transform: translateX(-50%);
+  background: rgba(20, 20, 24, .78); color: #fff; font: 600 calc(var(--u) * 1.6) var(--f-inter);
+  padding: .55em 1.1em; border-radius: 999px; z-index: 100; opacity: 0; transition: opacity .25s ease;
+  backdrop-filter: blur(12px); white-space: nowrap;
+}
+.toast.on { opacity: 1; }
+
+.status {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 40;
+  color: rgba(255, 255, 255, .55); font: 500 calc(var(--u) * 1.7) var(--f-inter); text-align: center; line-height: 1.5;
+  white-space: nowrap;
+}
+.status b { display: block; color: rgba(255, 255, 255, .9); font-size: 1.5em; font-weight: 700; }
+
+/* shared helpers */
+.abs { position: absolute; }
+.center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.nowrap { white-space: nowrap; }
+.fill { position: absolute; inset: 0; }
+.w { display: inline-block; white-space: pre; will-change: transform, opacity, filter; filter: blur(0px); }
+.ch { display: inline-block; white-space: pre; will-change: transform; filter: blur(0px); }

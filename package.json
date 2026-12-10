@@ -1,0 +1,35 @@
+{
+  "name": "lyricwall",
+  "version": "0.1.0",
+  "description": "Animated desktop lyrics for Windows",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "debug": "electron . --debug",
+    "control": "electron . --control --debug",
+    "capture": "electron scripts/capture.js",
+    "icon": "node scripts/make-icon.js"
+  },
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "@coooookies/windows-smtc-monitor": "^1.0.12",
+    "@fontsource-variable/bodoni-moda": "^5.3.1",
+    "@fontsource-variable/fraunces": "^5.3.1",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/lora": "^5.3.1",
+    "@fontsource-variable/noto-sans-devanagari": "^5.3.2",
+    "@fontsource-variable/rubik": "^5.3.1",
+    "@fontsource/anton": "^5.3.1",
+    "@fontsource/archivo-black": "^5.3.1",
+    "@fontsource/bowlby-one": "^5.3.1",
+    "@fontsource/dm-serif-display": "^5.3.1",
+    "@fontsource/rubik-dirt": "^5.3.1",
+    "@fontsource/shrikhand": "^5.3.1",
+    "electron": "^45.7.0",
+    "gsap": "^3.15.1",
+    "koffi": "^3.5.0",
+    "yaml": "^2.9.1"
+  },
+  "private": true
+}
