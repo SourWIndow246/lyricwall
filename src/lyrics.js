@@ -11,6 +11,8 @@ const UA = 'LyricWall/0.1 (personal desktop lyrics app)';
 const BASE = 'https://lrclib.net/api';
 
 let cacheDir = null;
+let fetchImpl = (...a) => fetch(...a);
+function setFetch(f) { fetchImpl = f; }
 function setCacheDir(dir) {
   cacheDir = dir;
   fs.mkdirSync(dir, { recursive: true });
@@ -25,7 +27,7 @@ async function fetchJson(url, timeoutMs = 45000) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': UA, 'Lrclib-Client': UA }, signal: ctl.signal });
+    const res = await fetchImpl(url, { headers: { 'User-Agent': UA, 'Lrclib-Client': UA }, signal: ctl.signal });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return await res.json();
@@ -194,7 +196,7 @@ function score(rec, track) {
   return s;
 }
 
-async function lookupRecord(track, log) {
+async function lookupRecord(track, log, errs = { n: 0 }) {
   const dur = track.duration > 1 ? Math.round(track.duration) : null;
   for (const c of candidates(track)) {
     if (!c.title) continue;
@@ -205,7 +207,7 @@ async function lookupRecord(track, log) {
       try {
         const r = await fetchJson(`${BASE}/${ep}?${q}`, ep === 'get-cached' ? 15000 : 45000);
         if (r && (r.syncedLyrics || r.lyricsfile)) return r;
-      } catch (e) { log && log(`lrclib ${ep} failed: ${e.message}`); }
+      } catch (e) { errs.n++; log && log(`lrclib ${ep} failed: ${e.message}`); }
     }
   }
   // fuzzy search
@@ -219,7 +221,7 @@ async function lookupRecord(track, log) {
         list.sort((a, b) => score(b, track) - score(a, track));
         if (score(list[0], track) > 0) return list[0];
       }
-    } catch (e) { log && log(`lrclib search failed: ${e.message}`); }
+    } catch (e) { errs.n++; log && log(`lrclib search failed: ${e.message}`); }
   }
   try {
     const list = await fetchJson(`${BASE}/search?q=${encodeURIComponent(cleanTitle(track.title) + ' ' + cleanArtist(track.artist))}`, 45000);
@@ -227,7 +229,7 @@ async function lookupRecord(track, log) {
       list.sort((a, b) => score(b, track) - score(a, track));
       if (score(list[0], track) > 0) return list[0];
     }
-  } catch (e) { log && log(`lrclib q-search failed: ${e.message}`); }
+  } catch (e) { errs.n++; log && log(`lrclib q-search failed: ${e.message}`); }
   return null;
 }
 
@@ -238,16 +240,15 @@ async function getLyrics(track, pref = 'auto', log) {
   if (file && fs.existsSync(file)) {
     try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { rec = null; }
   }
-  if (!rec) {
-    rec = await lookupRecord(track, log);
-    if (file) fs.writeFileSync(file, JSON.stringify(rec || { notFound: true, at: Date.now() }));
-  } else if (rec.notFound && Date.now() - rec.at > 6 * 3600e3) {
-    // retry misses after a few hours
-    rec = await lookupRecord(track, log);
-    if (file) fs.writeFileSync(file, JSON.stringify(rec || { notFound: true, at: Date.now() }));
+  if (!rec || (rec.notFound && Date.now() - rec.at > 6 * 3600e3)) {
+    // fetch (or retry a miss after a few hours); only cache a miss when the network actually answered
+    const errs = { n: 0 };
+    rec = await lookupRecord(track, log, errs);
+    if (file && (rec || errs.n === 0)) fs.writeFileSync(file, JSON.stringify(rec || { notFound: true, at: Date.now() }));
+    if (!rec && errs.n) throw new Error('lyrics service unreachable');
   }
   if (!rec || rec.notFound) return { kind: 'none', source: 'lrclib', lines: [] };
   return build(rec, pref) || { kind: 'none', source: 'lrclib', lines: [] };
 }
 
-module.exports = { setCacheDir, getLyrics, parseLrc, parseLyricsfile, estimateWords, cleanTitle, cleanArtist };
+module.exports = { setFetch, setCacheDir, getLyrics, parseLrc, parseLyricsfile, estimateWords, cleanTitle, cleanArtist };

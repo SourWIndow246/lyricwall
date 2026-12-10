@@ -1,7 +1,6 @@
-const { app, BrowserWindow, screen, ipcMain, Tray, Menu, globalShortcut, nativeImage, session, desktopCapturer } = require('electron');
+const { app, BrowserWindow, screen, ipcMain, Tray, Menu, globalShortcut, nativeImage, session, desktopCapturer, utilityProcess, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { SMTCMonitor } = require('@coooookies/windows-smtc-monitor');
 const lyricsLib = require('./lyrics');
 const wallpaper = require('./wallpaper');
 
@@ -14,8 +13,16 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
-const DEBUG = process.argv.includes('--debug');
-const log = (...a) => { if (DEBUG) console.log('[lyricwall]', ...a); };
+const DEBUG = process.argv.includes('--verbose');
+const LOGFILE = path.join(ROOT, 'lyricwall.log');
+const log = (...a) => {
+  if (!DEBUG) return;
+  const line = `${new Date().toISOString().slice(11, 23)} ${a.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}\n`;
+  try { fs.appendFileSync(LOGFILE, line); } catch { /* ignore */ }
+};
+process.on('uncaughtException', e => log('UNCAUGHT', e.stack || String(e)));
+process.on('unhandledRejection', e => log('UNHANDLED', (e && e.stack) || String(e)));
+log('boot', process.argv.slice(1).join(' '));
 
 // ---------------- config ----------------
 const DEFAULTS = {
@@ -58,21 +65,35 @@ function mime(buf) {
   return 'image/png';
 }
 
+// Media sessions come from a utility process (see media-worker.js).
+let latest = { sessions: [], current: null };
+const thumbs = new Map(); // thumbKey -> data URL
+function startMediaWorker() {
+  const child = utilityProcess.fork(path.join(__dirname, 'media-worker.js'), [], { serviceName: 'lyricwall-media' });
+  child.on('message', (msg) => {
+    if (msg.type === 'thumb') {
+      const buf = Buffer.from(msg.data, 'base64');
+      thumbs.set(msg.key, `data:${mime(buf)};base64,${msg.data}`);
+      if (thumbs.size > 30) thumbs.delete(thumbs.keys().next().value);
+    } else if (msg.type === 'snap') {
+      if (msg.error) log('smtc error', msg.error);
+      latest = msg;
+      poll();
+    }
+  });
+  child.on('exit', (code) => { log('media worker exited', code); setTimeout(startMediaWorker, 2000); });
+}
+
 function pickSession() {
-  let list = [];
-  try { list = SMTCMonitor.getMediaSessions() || []; } catch (e) { log('smtc error', e.message); return null; }
-  list = list.filter(s => s && s.media && s.media.title);
+  const list = (latest.sessions || []).filter(s => s && s.media && s.media.title);
   if (!list.length) return null;
-  let cur = null;
-  try { cur = SMTCMonitor.getCurrentMediaSession(); } catch { /* ignore */ }
+  const cur = latest.current;
   const playing = list.filter(s => s.playback && s.playback.playbackStatus === 4);
   if (playing.length) {
-    if (cur && playing.find(s => s.sourceAppId === cur.sourceAppId)) return playing.find(s => s.sourceAppId === cur.sourceAppId);
-    if (track && playing.find(s => s.sourceAppId === track.appId)) return playing.find(s => s.sourceAppId === track.appId);
-    return playing[0];
+    return playing.find(s => s.sourceAppId === cur) || (track && playing.find(s => s.sourceAppId === track.appId)) || playing[0];
   }
   if (track) { const same = list.find(s => s.sourceAppId === track.appId); if (same) return same; }
-  return (cur && list.find(s => s.sourceAppId === cur.sourceAppId)) || list[0];
+  return list.find(s => s.sourceAppId === cur) || list[0];
 }
 
 function poll() {
@@ -84,16 +105,15 @@ function poll() {
   const m = s.media;
   const duration = (s.timeline && s.timeline.duration) || 0;
   const key = `${s.sourceAppId}|${m.artist}|${m.title}`;
+  const art = thumbs.get(s.thumbKey) || null;
   if (!track || track.key !== key) {
-    let art = null;
-    if (m.thumbnail && m.thumbnail.length) art = `data:${mime(m.thumbnail)};base64,${Buffer.from(m.thumbnail).toString('base64')}`;
     track = { key, appId: s.sourceAppId, title: m.title, artist: m.artist || m.albumArtist || '', album: m.albumTitle || '', duration, art };
     log('track', track.title, '-', track.artist, `(${Math.round(duration)}s) via ${s.sourceAppId}`);
     broadcast('track', publicTrack());
     onNewSong();
     loadLyrics();
-  } else if (!track.art && m.thumbnail && m.thumbnail.length) {
-    track.art = `data:${mime(m.thumbnail)};base64,${Buffer.from(m.thumbnail).toString('base64')}`;
+  } else if (art && track.art !== art) {
+    track.art = art;
     broadcast('track', publicTrack());
   } else if (duration && Math.abs(duration - track.duration) > 1) {
     track.duration = duration;
@@ -131,6 +151,7 @@ async function loadLyrics() {
     if (seq !== lyricsSeq) return;
     lyrics = { key, status: 'error', data: null, error: e.message };
     log('lyrics error', e.message);
+    setTimeout(() => { if (track && track.key === key && lyrics.status === 'error') loadLyrics(); }, 20000);
   }
   broadcast('lyrics', lyrics);
   updateVisibility();
@@ -177,7 +198,8 @@ function createWindows() {
       if (config.mode === 'wallpaper') {
         try {
           const r = wallpaper.attach(win, physical(display));
-          entry.attached = true;
+          entry.attached = r;
+          [100, 600, 2000].forEach(ms => setTimeout(() => { if (!win.isDestroyed()) wallpaper.restack(r); }, ms));
           log('wallpaper attached', r.layout, 'display', display.id);
         } catch (e) {
           log('wallpaper attach failed, using window mode', e.message);
@@ -219,7 +241,7 @@ function broadcast(ch, payload) {
 function shouldShow() {
   if (!visible) return false;
   if (!track) return false;
-  if (!config.hideWhenPaused) return true;
+  if (!config.hideWhenPaused || process.argv.includes('--always')) return true;
   const playing = timeline && timeline.playing;
   return playing || Date.now() - lastPlayingAt < 4000;
 }
@@ -230,7 +252,12 @@ function updateVisibility() {
   shownState = want;
   for (const { win } of wins.values()) {
     if (win.isDestroyed()) continue;
-    if (want) { win.showInactive(); win.webContents.send('visible', true); }
+    if (want) {
+      win.showInactive();
+      win.webContents.send('visible', true);
+      const att = [...wins.values()].find(e => e.win === win)?.attached;
+      if (att) setTimeout(() => wallpaper.restack(att), 50);
+    }
     else {
       win.webContents.send('visible', false);
       setTimeout(() => { if (!shouldShow() && !win.isDestroyed()) win.hide(); }, 700);
@@ -384,6 +411,7 @@ function rebuildTray() {
 app.whenReady().then(() => {
   loadConfig();
   lyricsLib.setCacheDir(path.join(app.getPath('userData'), 'lyrics-cache'));
+  lyricsLib.setFetch((url, opts) => net.fetch(url, opts));
 
   // System audio (loopback) for beat detection, no picker.
   session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => {
@@ -396,9 +424,9 @@ app.whenReady().then(() => {
   createWindows();
   rebuildTray();
   restartCycleTimer();
-  setInterval(poll, 250);
+  startMediaWorker();
   setInterval(rebuildTray, 5000);
-  poll();
+  setInterval(() => { for (const e of wins.values()) if (e.attached && !e.win.isDestroyed()) wallpaper.restack(e.attached); }, 3000);
 
   const reg = (acc, fn) => { try { globalShortcut.register(acc, fn); } catch (e) { log('shortcut failed', acc); } };
   reg('Control+Alt+L', () => { visible = !visible; updateVisibility(); rebuildTray(); });
@@ -413,6 +441,23 @@ app.whenReady().then(() => {
   screen.on('display-metrics-changed', () => { clearTimeout(app._dmc); app._dmc = setTimeout(createWindows, 1200); });
 
   if (process.argv.includes('--control')) openControl();
+
+  // debug: --snap=<dir> saves what each screen renders every 2 s
+  const snapArg = process.argv.find(a => a.startsWith('--snap='));
+  if (snapArg) {
+    const dir = snapArg.slice(7);
+    fs.mkdirSync(dir, { recursive: true });
+    let k = 0;
+    setInterval(async () => {
+      k++;
+      for (const [id, e] of wins) {
+        if (e.win.isDestroyed()) continue;
+        const img = await e.win.webContents.capturePage();
+        fs.writeFileSync(path.join(dir, `snap-${id}-${String(k).padStart(3, '0')}.png`), img.resize({ width: 960 }).toPNG());
+      }
+      if (control && !control.isDestroyed()) fs.writeFileSync(path.join(dir, `control-${String(k).padStart(3, '0')}.png`), (await control.webContents.capturePage()).toPNG());
+    }, 2000);
+  }
 });
 
 app.on('second-instance', openControl);

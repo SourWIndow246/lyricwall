@@ -99,6 +99,14 @@ function place(h, desk, b) {
   SetWindowPos(h, desk.insertAfter, pt[0], pt[1], b.width, b.height, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
 }
 
+// Keep our window just below the icon layer (Explorer or a later show() can re-stack it).
+function restack(att) {
+  if (!att || !att.desk) return;
+  const SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001;
+  if (att.desk.layout === 'raised') SetWindowPos(att.hwnd, att.desk.insertAfter, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  else SetWindowPos(att.hwnd, null /* HWND_TOP within WorkerW */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
 function detach(win) {
   try {
     const h = hwndOf(win);
@@ -117,4 +125,4 @@ function refreshWallpaper() {
   } catch { /* ignore */ }
 }
 
-module.exports = { attach, detach, refreshWallpaper, findDesktop, addr };
+module.exports = { attach, detach, restack, refreshWallpaper, findDesktop, addr };

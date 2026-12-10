@@ -141,6 +141,7 @@ export class Player {
   }
 
   _raf(ts) {
+    if (this.dead) return;
     requestAnimationFrame(this._raf);
     const dt = Math.min(0.1, (ts - this.prevNow) / 1000);
     this.prevNow = ts;
@@ -158,6 +159,7 @@ export class Player {
 
     if (!this.track) { this.status(''); return; }
     if (!l || l.status === 'loading') { this.status(`<b>${esc(this.track.title)}</b>${esc(this.track.artist)}<br>finding lyrics…`); return; }
+    if (l.status === 'error') { this.status(`<b>${esc(this.track.title)}</b>${esc(this.track.artist)}<br>can't reach the lyrics service, retrying…`); return; }
     if (l.status !== 'ok' || !this.words.length || l.data.kind === 'plain') {
       this.status(`<b>${esc(this.track.title)}</b>${esc(this.track.artist)}<br>${l.data?.instrumental ? 'instrumental' : l.data?.kind === 'plain' ? 'no synced lyrics for this song' : 'no lyrics found'}`);
       return;
@@ -212,6 +214,7 @@ export class Player {
   }
 
   destroy() {
+    this.dead = true;
     this.resizeObs.disconnect();
     if (this.tpl?.destroy) this.tpl.destroy();
   }
